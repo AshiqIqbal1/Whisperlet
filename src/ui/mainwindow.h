@@ -9,6 +9,7 @@
 #include <QFutureWatcher>
 #include <QList>
 #include <QMainWindow>
+#include <QSet>
 
 #include <memory>
 #include <vector>
@@ -67,6 +68,8 @@ private:
     void requestMicrophoneAccess(); // prompt once at startup, never mid-dictation
     bool keepAudio() const;  // user opted to retain clips after transcription
     void purgeStoredAudio();
+    // Clip ids still in use: every card, plus a take being transcribed.
+    QSet<QString> referencedClipIds() const;
     void refreshHint();
     void addCard(const Transcript &t, bool atTop);
     void removeTranscript(const QString &id);

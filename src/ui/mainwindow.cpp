@@ -137,6 +137,11 @@ MainWindow::MainWindow(QWidget *parent)
         const QString text = m_transcribeWatcher.result();
         if (text.isEmpty()) {
             flashStatus(tr("Transcription failed: %1").arg(m_engine->lastError()));
+            // A fresh take with no transcript gets no card, so nothing would
+            // ever delete the clip saved for it. A retry keeps its clip.
+            const auto failedJob = m_transcribeWatcher.property("job").toMap();
+            if (!failedJob.value(QStringLiteral("isRetry")).toBool())
+                AudioClipStore::remove(failedJob.value(QStringLiteral("clipId")).toString());
             endJob();
             return;
         }
@@ -477,6 +482,10 @@ QWidget *MainWindow::buildFooter()
             card->deleteLater();
             return true;
         });
+        // Also clips no card points at, e.g. a failed take saved by an
+        // older version. Clips of cards that arrived while the box was open
+        // and of a take still being transcribed stay.
+        AudioClipStore::removeAllExcept(referencedClipIds());
         persist();
         refreshEmptyState();
         flashStatus(tr("Cleared"));
@@ -574,12 +583,23 @@ bool MainWindow::keepAudio() const
     return QSettings().value(QStringLiteral("keepAudio"), false).toBool();
 }
 
+QSet<QString> MainWindow::referencedClipIds() const
+{
+    QSet<QString> ids;
+    for (const auto *card : std::as_const(m_cards))
+        ids.insert(card->data().id);
+    // A fresh take's clip is saved before whisper runs and gets its card
+    // only when the job finishes.
+    if (m_transcribeWatcher.isRunning())
+        ids.insert(m_transcribeWatcher.property("job").toMap().value(QStringLiteral("clipId")).toString());
+    return ids;
+}
+
 void MainWindow::purgeStoredAudio()
 {
-    for (auto *card : std::as_const(m_cards)) {
-        AudioClipStore::remove(card->data().id);
+    AudioClipStore::removeAll(); // keep audio is off: no clip should stay
+    for (auto *card : std::as_const(m_cards))
         card->setAudioAvailable(false);
-    }
 }
 
 void MainWindow::openSettings()
