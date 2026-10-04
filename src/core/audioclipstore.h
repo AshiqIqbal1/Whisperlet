@@ -24,11 +24,9 @@ std::vector<float> load(const QString &id, int *rateOut = nullptr);
 
 void remove(const QString &id);
 
-// Deletes every stored clip, including ones no transcript points at any
-// more (a failed take, or a clip left behind by an older version).
-void removeAll();
-
-// Deletes every stored clip whose id is not in keepIds.
+// Deletes every stored clip whose id is not in keepIds, including ones no
+// transcript points at any more (a failed take, or a clip left behind by
+// an older version). An empty keepIds empties the audio directory.
 void removeAllExcept(const QSet<QString> &keepIds);
 
 } // namespace AudioClipStore

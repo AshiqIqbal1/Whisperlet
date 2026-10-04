@@ -250,9 +250,13 @@ int main(int argc, char **argv)
 
     // --- Delete All with the same search active removes all four, hidden
     // ones included, and their clips. A transcript that lands while the box
-    // is open was not counted, so it survives.
+    // is open was not counted, so it survives, clip included. A clip no
+    // card points at (#62: a take whose transcription failed) goes too.
     {
         const Transcript late = make("id-late", "Late meeting recap that arrived mid-dialog.", 3);
+        const std::vector<float> samples(16000, 0.1f);
+        check(AudioClipStore::save(QStringLiteral("orphan"), samples, 16000), "delete: orphan clip saved");
+        check(AudioClipStore::save(late.id, samples, 16000), "delete: late card's clip saved");
         whenBoxOpens([&](QMessageBox *box) {
             check(box != nullptr, "delete: box opened");
             if (!box)
@@ -272,6 +276,8 @@ int main(int argc, char **argv)
               "delete: saved history holds only the late transcript");
         for (const Transcript &t : kSeed)
             check(!AudioClipStore::exists(t.id), "delete: counted clip removed from disk");
+        check(!AudioClipStore::exists(QStringLiteral("orphan")), "delete: clip with no card removed from disk");
+        check(AudioClipStore::exists(late.id), "delete: late card's clip still on disk");
         check(statusText(w) == QStringLiteral("Cleared"), "delete: status says Cleared");
         // Deleted cards go through deleteLater(); let the loop run so the
         // window shows what the user sees once the handler has returned.

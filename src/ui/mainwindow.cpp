@@ -478,13 +478,13 @@ QWidget *MainWindow::buildFooter()
         m_cards.removeIf([&](TranscriptCard *card) {
             if (!counted.contains(card->data().id))
                 return false;
-            AudioClipStore::remove(card->data().id);
             card->deleteLater();
             return true;
         });
-        // Also clips no card points at, e.g. a failed take saved by an
-        // older version. Clips of cards that arrived while the box was open
-        // and of a take still being transcribed stay.
+        // Deletes the counted cards' clips and any clip no card points at,
+        // e.g. a failed take saved by an older version. Clips of cards that
+        // arrived while the box was open and of a take still being
+        // transcribed stay.
         AudioClipStore::removeAllExcept(referencedClipIds());
         persist();
         refreshEmptyState();
@@ -589,15 +589,21 @@ QSet<QString> MainWindow::referencedClipIds() const
     for (const auto *card : std::as_const(m_cards))
         ids.insert(card->data().id);
     // A fresh take's clip is saved before whisper runs and gets its card
-    // only when the job finishes.
-    if (m_transcribeWatcher.isRunning())
-        ids.insert(m_transcribeWatcher.property("job").toMap().value(QStringLiteral("clipId")).toString());
+    // only when the job finishes. The gate stays held until that finished
+    // slot has run, unlike the watcher's isRunning(), which drops the
+    // moment the worker returns.
+    if (m_jobs.busy()) {
+        const QString clipId =
+            m_transcribeWatcher.property("job").toMap().value(QStringLiteral("clipId")).toString();
+        if (!clipId.isEmpty())
+            ids.insert(clipId);
+    }
     return ids;
 }
 
 void MainWindow::purgeStoredAudio()
 {
-    AudioClipStore::removeAll(); // keep audio is off: no clip should stay
+    AudioClipStore::removeAllExcept({}); // keep audio is off: no clip should stay
     for (auto *card : std::as_const(m_cards))
         card->setAudioAvailable(false);
 }
@@ -930,6 +936,7 @@ void MainWindow::refuseJob(JobGate::Refusal why)
 
 void MainWindow::endJob()
 {
+    m_transcribeWatcher.setProperty("job", QVariant()); // no clip is in flight now
     if (m_jobs.finish())
         QTimer::singleShot(0, this, &QWidget::close); // close was deferred for this job
 }

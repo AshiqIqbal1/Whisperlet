@@ -159,11 +159,6 @@ void AudioClipStore::remove(const QString &id)
     QFile::remove(path(id));
 }
 
-void AudioClipStore::removeAll()
-{
-    removeAllExcept({});
-}
-
 void AudioClipStore::removeAllExcept(const QSet<QString> &keepIds)
 {
     QDir dir(audioDir());
