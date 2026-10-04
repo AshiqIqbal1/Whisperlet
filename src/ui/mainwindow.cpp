@@ -591,11 +591,12 @@ QSet<QString> MainWindow::referencedClipIds() const
     // A fresh take's clip is saved before whisper runs and gets its card
     // only when the job finishes. The gate stays held until that finished
     // slot has run, unlike the watcher's isRunning(), which drops the
-    // moment the worker returns.
+    // moment the worker returns. A retry's clip belongs to its card: if
+    // that card is gone, the clip goes with it.
     if (m_jobs.busy()) {
-        const QString clipId =
-            m_transcribeWatcher.property("job").toMap().value(QStringLiteral("clipId")).toString();
-        if (!clipId.isEmpty())
+        const auto job = m_transcribeWatcher.property("job").toMap();
+        const QString clipId = job.value(QStringLiteral("clipId")).toString();
+        if (!clipId.isEmpty() && !job.value(QStringLiteral("isRetry")).toBool())
             ids.insert(clipId);
     }
     return ids;
