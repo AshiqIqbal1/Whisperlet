@@ -10,7 +10,10 @@
 //   - Delete All removes exactly the transcripts the box counted. A card
 //     that lands while the box is open (a transcription finishing) stays;
 //   - the singular wording for one transcript and for one hidden card;
-//   - an empty list opens no box at all.
+//   - an empty list opens no box at all, but still sweeps clips no card
+//     points at while keeping a fresh take's clip that is mid-transcription;
+//   - a fresh take whose transcription fails deletes its clip (#62); a
+//     failed Retry keeps the card's clip.
 //
 // The test runner sets QT_QPA_PLATFORM: offscreen where it can, cocoa on
 // macOS because the recording pill's overlay needs a native NSWindow. All
@@ -30,6 +33,8 @@
 #include <QTest>
 #include <QTimer>
 #include <QToolButton>
+#include <QVariantMap>
+#include <QtConcurrent>
 
 #include <cstdio>
 #include <functional>
@@ -51,6 +56,27 @@ struct MainWindowTestAccess
     static void addCard(MainWindow &w, const Transcript &t) { w.addCard(t, /*atTop=*/true); }
     static void persist(MainWindow &w) { w.persist(); }
     static const QList<TranscriptCard *> &cards(const MainWindow &w) { return w.m_cards; }
+
+    // Holds the job gate with the given clip mid-transcription, as
+    // runTranscription() leaves it after saving the clip and before the
+    // whisper task returns.
+    static void beginTranscription(MainWindow &w, const QString &clipId, bool isRetry)
+    {
+        w.m_jobs.begin();
+        QVariantMap job;
+        job[QStringLiteral("clipId")] = clipId;
+        job[QStringLiteral("isRetry")] = isRetry;
+        w.m_transcribeWatcher.setProperty("job", job);
+    }
+    static bool busy(const MainWindow &w) { return w.m_jobs.busy(); }
+    static void endJob(MainWindow &w) { w.endJob(); }
+
+    // Finishes the held job the way a whisper pass that produced no text
+    // does: the watcher's finished handler runs with an empty result.
+    static void failTranscription(MainWindow &w)
+    {
+        w.m_transcribeWatcher.setFuture(QtConcurrent::run([] { return QString(); }));
+    }
 };
 
 namespace {
@@ -357,14 +383,46 @@ int main(int argc, char **argv)
         check(cardIds(w).isEmpty() && savedIds().isEmpty(), "single: Delete All removed it");
     }
 
-    // --- Empty list: pressing the trash opens nothing.
+    // --- Empty list: pressing the trash opens nothing, but a clip no card
+    // points at still goes, and a fresh take's clip mid-transcription stays.
+    const std::vector<float> samples(16000, 0.1f);
     {
+        check(AudioClipStore::save(QStringLiteral("stale"), samples, 16000), "empty: stale clip saved");
+        check(AudioClipStore::save(QStringLiteral("inflight"), samples, 16000), "empty: in-flight clip saved");
+        MainWindowTestAccess::beginTranscription(w, QStringLiteral("inflight"), /*isRetry=*/false);
         bool opened = false;
         whenBoxOpens([&](QMessageBox *box) { opened = box != nullptr; }, 300);
         pressClearAll(w);
         QTest::qWait(400);
         check(!opened, "empty: no confirmation box for an empty list");
         check(savedIds().isEmpty(), "empty: history still empty");
+        check(!AudioClipStore::exists(QStringLiteral("stale")), "empty: clip with no card removed from disk");
+        check(AudioClipStore::exists(QStringLiteral("inflight")), "empty: fresh take's clip kept mid-transcription");
+        MainWindowTestAccess::endJob(w);
+        AudioClipStore::remove(QStringLiteral("inflight"));
+    }
+
+    // --- A fresh take whose transcription comes back empty gets no card, so
+    // the handler deletes the clip it saved (#62). A failed Retry keeps the
+    // clip: its card is still there to play and retry from.
+    {
+        check(AudioClipStore::save(QStringLiteral("failed-take"), samples, 16000), "fail: take clip saved");
+        MainWindowTestAccess::beginTranscription(w, QStringLiteral("failed-take"), /*isRetry=*/false);
+        MainWindowTestAccess::failTranscription(w);
+        check(QTest::qWaitFor([&] { return !MainWindowTestAccess::busy(w); }, 5000),
+              "fail: failed take released the job gate");
+        check(!AudioClipStore::exists(QStringLiteral("failed-take")), "fail: failed take's clip removed from disk");
+        check(cardIds(w).isEmpty(), "fail: failed take added no card");
+
+        const Transcript kept = make("id-kept", "Card whose retry fails.", 3);
+        MainWindowTestAccess::addCard(w, kept);
+        check(AudioClipStore::save(kept.id, samples, 16000), "fail: retried card's clip saved");
+        MainWindowTestAccess::beginTranscription(w, kept.id, /*isRetry=*/true);
+        MainWindowTestAccess::failTranscription(w);
+        check(QTest::qWaitFor([&] { return !MainWindowTestAccess::busy(w); }, 5000),
+              "fail: failed retry released the job gate");
+        check(AudioClipStore::exists(kept.id), "fail: failed retry keeps the card's clip");
+        check(cardIds(w) == QStringList{kept.id}, "fail: failed retry keeps the card");
     }
 
     QDir(dataDir).removeRecursively();

@@ -443,8 +443,12 @@ QWidget *MainWindow::buildFooter()
     trash->setToolTip(tr("Clear all"));
     trash->setAccessibleName(trash->toolTip());
     connect(trash, &QToolButton::clicked, this, [this] {
-        if (m_cards.isEmpty())
+        if (m_cards.isEmpty()) {
+            // Nothing to confirm, but a clip no card points at (a failed
+            // take from an older version) may still be on disk.
+            AudioClipStore::removeAllExcept(referencedClipIds());
             return;
+        }
 
         // Clear all has no undo and takes every transcript, not only the
         // ones a search is showing, so say exactly that before deleting.
