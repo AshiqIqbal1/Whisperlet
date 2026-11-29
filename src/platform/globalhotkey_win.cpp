@@ -3,7 +3,7 @@
 // Combo mode: Win32 RegisterHotKey + a Qt native event filter for WM_HOTKEY.
 // Modifier-tap mode: bare modifiers can't be registered as hotkeys, so a
 // WH_KEYBOARD_LL low-level hook watches for the target modifier being
-// pressed and released with no other key in between. No permission needed.
+// tapped on its own (rules in globalhotkey_tap.h). No permission needed.
 #include "globalhotkey.h"
 #include "globalhotkey_tap.h"
 
