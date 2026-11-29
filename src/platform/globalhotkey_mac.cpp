@@ -148,7 +148,8 @@ struct GlobalHotkey::Impl
             if (code == impl->tapKeyCode) {
                 const CGEventFlags flags = CGEventGetFlags(event);
                 if (flags & impl->tapDeviceFlag) {
-                    impl->tapDetector.press(eventTimeMs(event), (flags & impl->tapOtherFlags) != 0);
+                    impl->tapDetector.press(eventTimeMs(event), (flags & impl->tapOtherFlags) != 0,
+                                            false);
                 } else if (impl->tapDetector.release(eventTimeMs(event))) {
                     emit impl->owner->activated();
                 }

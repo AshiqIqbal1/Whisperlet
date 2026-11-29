@@ -18,18 +18,17 @@ struct ModifierTapDetector
     // Times are milliseconds from any monotonic clock. They are 32-bit so
     // the Windows tick count can be used as is: the unsigned subtraction
     // stays correct across its wraparound.
-    bool keyDown = false;
     bool pending = false; // armed: key down, nothing else seen yet
     std::uint32_t pressTimeMs = 0;
 
     // otherModifiersHeld: some other modifier was already down when the
-    // target key went down, so this is a chord, not a tap. Repeated presses
-    // while the key is held (Windows auto-repeat) keep the first press time.
-    void press(std::uint32_t timeMs, bool otherModifiersHeld)
+    // target key went down, so this is a chord, not a tap. repeat: the
+    // platform saw the key already down (Windows auto-repeat); it keeps the
+    // first press time and neither arms nor disarms the tap.
+    void press(std::uint32_t timeMs, bool otherModifiersHeld, bool repeat)
     {
-        if (keyDown)
+        if (repeat)
             return;
-        keyDown = true;
         pending = !otherModifiersHeld;
         pressTimeMs = timeMs;
     }
@@ -38,7 +37,6 @@ struct ModifierTapDetector
     bool release(std::uint32_t timeMs)
     {
         const bool tap = pending && std::uint32_t(timeMs - pressTimeMs) <= kMaxTapMs;
-        keyDown = false;
         pending = false;
         return tap;
     }

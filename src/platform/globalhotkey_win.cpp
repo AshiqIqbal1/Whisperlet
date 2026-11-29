@@ -124,16 +124,18 @@ struct GlobalHotkey::Impl : public QAbstractNativeEventFilter
             const bool down = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
             const bool up = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
 
-            if (kb->vkCode == VK_LCONTROL && kb->scanCode == kAltGrFakeCtrlScanCode)
-                s_instance->altGrCtrlDown = down;
+            if (kb->vkCode == VK_LCONTROL)
+                s_instance->altGrCtrlDown = down && kb->scanCode == kAltGrFakeCtrlScanCode;
 
-            // kb->time is the tick count in ms. Auto-repeat keydowns while
-            // the key is held keep the first press time, so a long hold is
-            // not a tap however it ends.
+            // kb->time is the tick count in ms. The hook runs before the
+            // key's async state is updated, so a target key that already
+            // reads as down is an auto-repeat keydown. Those keep the first
+            // press time, so a long hold is not a tap however it ends.
             if (kb->vkCode == s_instance->tapVk) {
                 if (down) {
                     s_instance->tapDetector.press(
-                        kb->time, otherModifierHeld(s_instance->tapVk, s_instance->altGrCtrlDown));
+                        kb->time, otherModifierHeld(s_instance->tapVk, s_instance->altGrCtrlDown),
+                        (GetAsyncKeyState(int(s_instance->tapVk)) & 0x8000) != 0);
                 } else if (up && s_instance->tapDetector.release(kb->time)) {
                     // Hook runs on the GUI thread's message loop, but keep
                     // the emission out of the hook callback itself.
