@@ -137,6 +137,11 @@ MainWindow::MainWindow(QWidget *parent)
         const QString text = m_transcribeWatcher.result();
         if (text.isEmpty()) {
             flashStatus(tr("Transcription failed: %1").arg(m_engine->lastError()));
+            // A fresh take with no transcript gets no card, so nothing would
+            // ever delete the clip saved for it. A retry keeps its clip.
+            const auto failedJob = m_transcribeWatcher.property("job").toMap();
+            if (!failedJob.value(QStringLiteral("isRetry")).toBool())
+                AudioClipStore::remove(failedJob.value(QStringLiteral("clipId")).toString());
             endJob();
             return;
         }
@@ -438,8 +443,12 @@ QWidget *MainWindow::buildFooter()
     trash->setToolTip(tr("Clear all"));
     trash->setAccessibleName(trash->toolTip());
     connect(trash, &QToolButton::clicked, this, [this] {
-        if (m_cards.isEmpty())
+        if (m_cards.isEmpty()) {
+            // Nothing to confirm, but a clip no card points at (a failed
+            // take from an older version) may still be on disk.
+            AudioClipStore::removeAllExcept(referencedClipIds());
             return;
+        }
 
         // Clear all has no undo and takes every transcript, not only the
         // ones a search is showing, so say exactly that before deleting.
@@ -473,10 +482,14 @@ QWidget *MainWindow::buildFooter()
         m_cards.removeIf([&](TranscriptCard *card) {
             if (!counted.contains(card->data().id))
                 return false;
-            AudioClipStore::remove(card->data().id);
             card->deleteLater();
             return true;
         });
+        // Deletes the counted cards' clips and any clip no card points at,
+        // e.g. a failed take saved by an older version. Clips of cards that
+        // arrived while the box was open and of a take still being
+        // transcribed stay.
+        AudioClipStore::removeAllExcept(referencedClipIds());
         persist();
         refreshEmptyState();
         flashStatus(tr("Cleared"));
@@ -574,12 +587,30 @@ bool MainWindow::keepAudio() const
     return QSettings().value(QStringLiteral("keepAudio"), false).toBool();
 }
 
+QSet<QString> MainWindow::referencedClipIds() const
+{
+    QSet<QString> ids;
+    for (const auto *card : std::as_const(m_cards))
+        ids.insert(card->data().id);
+    // A fresh take's clip is saved before whisper runs and gets its card
+    // only when the job finishes. The gate stays held until that finished
+    // slot has run, unlike the watcher's isRunning(), which drops the
+    // moment the worker returns. A retry's clip belongs to its card: if
+    // that card is gone, the clip goes with it.
+    if (m_jobs.busy()) {
+        const auto job = m_transcribeWatcher.property("job").toMap();
+        const QString clipId = job.value(QStringLiteral("clipId")).toString();
+        if (!clipId.isEmpty() && !job.value(QStringLiteral("isRetry")).toBool())
+            ids.insert(clipId);
+    }
+    return ids;
+}
+
 void MainWindow::purgeStoredAudio()
 {
-    for (auto *card : std::as_const(m_cards)) {
-        AudioClipStore::remove(card->data().id);
+    AudioClipStore::removeAllExcept({}); // keep audio is off: no clip should stay
+    for (auto *card : std::as_const(m_cards))
         card->setAudioAvailable(false);
-    }
 }
 
 void MainWindow::openSettings()
@@ -910,6 +941,7 @@ void MainWindow::refuseJob(JobGate::Refusal why)
 
 void MainWindow::endJob()
 {
+    m_transcribeWatcher.setProperty("job", QVariant()); // no clip is in flight now
     if (m_jobs.finish())
         QTimer::singleShot(0, this, &QWidget::close); // close was deferred for this job
 }

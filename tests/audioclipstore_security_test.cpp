@@ -66,6 +66,30 @@ int main(int argc, char **argv)
     AudioClipStore::remove(goodId);
     check(!AudioClipStore::exists(goodId), "remove() deletes a clip saved under a well-formed id");
 
+    // removeAllExcept({}) clears every clip, including ones no transcript
+    // points at (issue #62: a failed take's clip survived Clear all), and
+    // only clips: the transcript history next to the audio directory stays.
+    const QString historyFile = QDir(dataDir).filePath(QStringLiteral("transcripts.json"));
+    {
+        QFile history(historyFile);
+        check(history.open(QIODevice::WriteOnly) && history.write("[]") == 2, "seeded a history file");
+    }
+    check(AudioClipStore::save(QStringLiteral("card-clip"), samples, 16000), "saved a clip with a card");
+    check(AudioClipStore::save(QStringLiteral("orphan-clip"), samples, 16000), "saved an orphaned clip");
+    AudioClipStore::removeAllExcept({});
+    check(!AudioClipStore::exists(QStringLiteral("card-clip")), "removeAllExcept({}) deletes a clip with a card");
+    check(!AudioClipStore::exists(QStringLiteral("orphan-clip")), "removeAllExcept({}) deletes an orphaned clip");
+    check(QDir(audioDir).entryList({QStringLiteral("*.wav")}, QDir::Files).isEmpty(),
+          "removeAllExcept({}) leaves no clips in the audio directory");
+    check(QFile::exists(historyFile), "removeAllExcept({}) leaves files outside the audio directory alone");
+
+    // removeAllExcept() is Clear all's orphan sweep: clips still in use stay.
+    check(AudioClipStore::save(QStringLiteral("kept-clip"), samples, 16000), "saved a clip still in use");
+    check(AudioClipStore::save(QStringLiteral("stray-clip"), samples, 16000), "saved a stray clip");
+    AudioClipStore::removeAllExcept({QStringLiteral("kept-clip")});
+    check(AudioClipStore::exists(QStringLiteral("kept-clip")), "removeAllExcept() keeps a listed clip");
+    check(!AudioClipStore::exists(QStringLiteral("stray-clip")), "removeAllExcept() deletes an unlisted clip");
+
     QDir(dataDir).removeRecursively();
 
     if (failures == 0)

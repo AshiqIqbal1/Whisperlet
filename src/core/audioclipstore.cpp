@@ -3,6 +3,7 @@
 #include <QDataStream>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QtDebug>
@@ -156,4 +157,14 @@ void AudioClipStore::remove(const QString &id)
     if (!isSafeId(id))
         return;
     QFile::remove(path(id));
+}
+
+void AudioClipStore::removeAllExcept(const QSet<QString> &keepIds)
+{
+    QDir dir(audioDir());
+    const QStringList clips = dir.entryList({QStringLiteral("*.wav")}, QDir::Files);
+    for (const QString &name : clips) {
+        if (!keepIds.contains(QFileInfo(name).completeBaseName()))
+            dir.remove(name);
+    }
 }
