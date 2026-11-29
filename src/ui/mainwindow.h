@@ -83,6 +83,7 @@ private:
     QVBoxLayout  *m_listLayout = nullptr;
     QScrollArea  *m_scroll = nullptr;
     QWidget      *m_emptyState = nullptr;
+    QLabel       *m_emptyLabel = nullptr;
     RecordButton *m_record = nullptr;
     QLabel       *m_status = nullptr;
     QLabel       *m_hint = nullptr;
@@ -112,6 +113,10 @@ private:
 
     QElapsedTimer m_recordClock;
     QList<TranscriptCard *> m_cards;
+
+    // tests/clearall_confirm_test.cpp adds a card and persists while the
+    // Clear all box is open, the way a finishing transcription does.
+    friend struct MainWindowTestAccess;
 };
 
 #endif // MAINWINDOW_H
