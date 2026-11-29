@@ -40,6 +40,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSet>
 #include <QSettings>
 #include <QStatusBar>
 #include <QTimer>
@@ -47,6 +48,8 @@
 #include <QUuid>
 #include <QVBoxLayout>
 #include <QtConcurrent>
+
+#include <algorithm>
 
 namespace {
 constexpr int kWindowW = 560;
@@ -160,14 +163,12 @@ MainWindow::MainWindow(QWidget *parent)
         }
 
         if (isRetry) {
-            // Update the existing card in place: delete + re-add keeps it simple.
+            // Update the existing card in place. Re-adding it would move an
+            // old transcript to the top, out of date order, and that order
+            // is what persist() saves.
             for (auto *card : std::as_const(m_cards)) {
                 if (card->data().id == clipId) {
-                    Transcript updated = card->data();
-                    updated.text = text;
-                    m_cards.removeOne(card);
-                    card->deleteLater();
-                    addCard(updated, true);
+                    card->setText(text);
                     break;
                 }
             }
@@ -326,6 +327,7 @@ QWidget *MainWindow::buildHeader()
     m_search = new QLineEdit(wrap);
     m_search->setObjectName(QStringLiteral("searchBar"));
     m_search->setPlaceholderText(tr("Search in transcriptions"));
+    m_search->setAccessibleName(tr("Search transcriptions"));
     m_search->setClearButtonEnabled(true);
     connect(m_search, &QLineEdit::textChanged, this, &MainWindow::applyFilter);
 
@@ -360,10 +362,12 @@ QWidget *MainWindow::buildList()
     m_emptyState = new QWidget(body);
     auto *emptyLay = new QVBoxLayout(m_emptyState);
     emptyLay->setContentsMargins(0, 72, 0, 0);
-    auto *emptyLabel = new QLabel(tr("Nothing transcribed yet\n\nPress record, or use your shortcut\nfrom anywhere"), m_emptyState);
-    emptyLabel->setObjectName(QStringLiteral("emptyTitle"));
-    emptyLabel->setAlignment(Qt::AlignCenter);
-    emptyLay->addWidget(emptyLabel);
+    m_emptyLabel = new QLabel(m_emptyState); // text set by refreshEmptyState()
+    m_emptyLabel->setObjectName(QStringLiteral("emptyTitle"));
+    m_emptyLabel->setAlignment(Qt::AlignCenter);
+    m_emptyLabel->setWordWrap(true);
+    m_emptyLabel->setTextFormat(Qt::PlainText);
+    emptyLay->addWidget(m_emptyLabel);
     m_listLayout->insertWidget(0, m_emptyState);
 
     scroll->setWidget(body);
@@ -398,6 +402,7 @@ QWidget *MainWindow::buildFooter()
     mic->setObjectName(QStringLiteral("footerBtn"));
     mic->setIcon(Icons::icon(Icons::Mic, Theme::TextMuted, 16));
     mic->setToolTip(tr("Input device"));
+    mic->setAccessibleName(mic->toolTip());
     connect(mic, &QToolButton::clicked, this, [this, mic] {
         // Fresh menu on every click — device list changes as mics (un)plug.
         QMenu menu(this);
@@ -432,12 +437,47 @@ QWidget *MainWindow::buildFooter()
     trash->setObjectName(QStringLiteral("footerBtn"));
     trash->setIcon(Icons::icon(Icons::Trash, Theme::TextMuted, 16));
     trash->setToolTip(tr("Clear all"));
+    trash->setAccessibleName(trash->toolTip());
     connect(trash, &QToolButton::clicked, this, [this] {
-        for (auto *card : std::as_const(m_cards)) {
+        if (m_cards.isEmpty())
+            return;
+
+        // Clear all has no undo and takes every transcript, not only the
+        // ones a search is showing, so say exactly that before deleting.
+        const int total = int(m_cards.size());
+        const QString needle = m_search->text();
+        QSet<QString> counted;
+        int shown = 0;
+        for (const auto *card : std::as_const(m_cards)) {
+            counted.insert(card->data().id);
+            if (card->matches(needle))
+                ++shown;
+        }
+        QMessageBox box(this);
+        box.setIcon(QMessageBox::Warning);
+        box.setWindowTitle(tr("Clear all"));
+        box.setText(total == 1 ? tr("Delete your only transcript?")
+                               : tr("Delete all %1 transcripts?").arg(total));
+        QString detail = tr("Kept recordings are deleted too. This can't be undone.");
+        const int hidden = total - shown;
+        if (hidden == 1)
+            detail.prepend(tr("This includes 1 transcript hidden by the current search. "));
+        else if (hidden > 1)
+            detail.prepend(tr("This includes %1 transcripts hidden by the current search. ").arg(hidden));
+        box.setInformativeText(detail);
+        const QAbstractButton *deleteBtn = box.addButton(tr("Delete All"), QMessageBox::DestructiveRole);
+        box.setDefaultButton(box.addButton(QMessageBox::Cancel));
+        box.exec();
+        if (box.clickedButton() != deleteBtn)
+            return;
+
+        m_cards.removeIf([&](TranscriptCard *card) {
+            if (!counted.contains(card->data().id))
+                return false;
             AudioClipStore::remove(card->data().id);
             card->deleteLater();
-        }
-        m_cards.clear();
+            return true;
+        });
         persist();
         refreshEmptyState();
         flashStatus(tr("Cleared"));
@@ -448,6 +488,7 @@ QWidget *MainWindow::buildFooter()
     settings->setObjectName(QStringLiteral("footerBtn"));
     settings->setIcon(Icons::icon(Icons::Settings, Theme::TextMuted, 16));
     settings->setToolTip(tr("Settings"));
+    settings->setAccessibleName(settings->toolTip());
     connect(settings, &QToolButton::clicked, this, &MainWindow::openSettings);
     bottomRow->addWidget(settings);
 
@@ -775,6 +816,7 @@ void MainWindow::addCard(const Transcript &t, bool atTop)
 
     const int insertPos = atTop ? 1 : m_listLayout->count() - 1; // slot 0 is the empty state
     m_listLayout->insertWidget(insertPos, card);
+    card->show();
     atTop ? m_cards.prepend(card) : m_cards.append(card);
 
     // New transcripts land at the top, so bring the list back up to show
@@ -864,7 +906,19 @@ void MainWindow::applyFilter(const QString &needle)
 
 void MainWindow::refreshEmptyState()
 {
-    m_emptyState->setVisible(m_cards.isEmpty());
+    if (m_cards.isEmpty()) {
+        m_emptyLabel->setText(tr("Nothing transcribed yet\n\nPress record, or use your shortcut\nfrom anywhere"));
+        m_emptyState->setVisible(true);
+        return;
+    }
+
+    // A search that hides every card would otherwise leave a blank list
+    // that looks the same as a broken window.
+    const bool anyShown = std::any_of(m_cards.cbegin(), m_cards.cend(),
+                                      [](const TranscriptCard *card) { return !card->isHidden(); });
+    if (!anyShown)
+        m_emptyLabel->setText(tr("No transcripts match \"%1\"").arg(m_search->text()));
+    m_emptyState->setVisible(!anyShown);
 }
 
 void MainWindow::flashStatus(const QString &message)

@@ -109,6 +109,7 @@ QToolButton *TranscriptCard::makeAction(Icons::Name icon, const QString &tip, bo
     b->setIcon(Icons::icon(icon, danger ? Theme::Danger : Theme::TextMuted, 17));
     b->setIconSize({17, 17});
     b->setToolTip(tip);
+    b->setAccessibleName(tip); // icon only: the tooltip alone is not announced as a name
     b->setCursor(Qt::PointingHandCursor);
     b->setFixedSize(28, 28);
     if (danger)
@@ -134,6 +135,12 @@ void TranscriptCard::applyText()
     m_showMore->setText(m_expanded ? tr("Show less") : tr("Show more"));
     m_showMore->setIcon(Icons::icon(m_expanded ? Icons::ChevronUp : Icons::ChevronDown,
                                     Theme::Accent, 14));
+}
+
+void TranscriptCard::setText(const QString &text)
+{
+    m_data.text = text;
+    applyText();
 }
 
 void TranscriptCard::toggleExpanded()
