@@ -26,7 +26,8 @@ when the user wants that.
 - **Never type what the user did not say.** Whisper narrates silence and
   noise with tags and stock phrases. Typing into someone else's document is
   the costly failure, so typing nothing (and saying so) is the right
-  default.
+  default. Stock phrases on silence still get through today; that is
+  tracked in [#58](https://github.com/AshiqIqbal1/Whisperlet/issues/58).
 - **Never lose the user's words.** History is saved atomically, closing the
   window mid-job lets a just-stopped recording finish and save, and Clear
   all asks before deleting everything.
@@ -34,7 +35,10 @@ when the user wants that.
   conditioned automatically (filtering, noise reduction, gain, silence
   trimming) with nothing for the user to calibrate.
 - **Say what happened.** A failure shows a reason, not a blank status or a
-  false "done".
+  false "done". A failed transcription can still show a blank or stale
+  message today; that is tracked in
+  [#63](https://github.com/AshiqIqbal1/Whisperlet/issues/63), with a fix
+  pending.
 - **One tree, two platforms.** C++17 and Qt 6, with per-OS code kept in
   `src/platform`. CI builds every code change on both Windows and macOS.
 
@@ -71,7 +75,8 @@ A change that fits can answer yes to each of these:
 2. Does it help get the right words into the app the user was in, or keep
    them safe once they exist?
 3. Does it keep Windows and macOS working alike?
-4. Does it avoid adding a setting the app could decide for itself?
+4. Does it avoid adding a recording or audio conditioning setting the app
+   could decide for itself?
 5. If it fails, will the user find out?
 
 If one of them is a no, the change probably does not fit Whisperlet as it
